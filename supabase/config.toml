@@ -1,0 +1,10 @@
+project_id = "ewntiehbdnxveqwleiir"
+
+[functions.process-entry]
+verify_jwt = false
+
+[functions.generate-chapter-summary]
+verify_jwt = false
+
+[functions.transcribe-audio]
+verify_jwt = false
