@@ -27,29 +27,70 @@ Aurea is a secure, emotionally intelligent voice journal that translates raw, un
 
 ---
 
-## Security & E2EE Architecture
+## System Architecture & E2EE Data Flow
 
-Aurea operates on the **Zero-Knowledge Principle**. Plaintext logs never touch our servers.
+Aurea operates on a **Zero-Knowledge Principle**. Your private thoughts are encrypted client-side before being uploaded to Supabase. Below is a detailed map of our data flow, highlighting where End-to-End Encryption (E2EE) occurs and where trust boundaries are enforced.
 
+```mermaid
+graph TD
+    %% Styling classes
+    classDef client fill:#f5f3ff,stroke:#8b5cf6,stroke-width:2px;
+    classDef backend fill:#ecfdf5,stroke:#10b981,stroke-width:2px;
+    classDef ai fill:#fff7ed,stroke:#f97316,stroke-width:2px;
+    classDef secure fill:#fef2f2,stroke:#ef4444,stroke-width:2px,stroke-dasharray: 5 5;
+
+    subgraph Client ["Client Trust Boundary (User Browser)"]
+        UI["1. React Client UI<br>(Plaintext in Memory)"]:::client
+        Crypto["6. Web Crypto API<br>(SubtleCrypto Encryption)"]:::client
+        Context["7. Encryption Context<br>(Master Key in Memory ONLY)"]:::client
+    end
+
+    subgraph Supabase ["Supabase Cloud Boundary (Untrusted)"]
+        subgraph EdgeFunctions ["Serverless Edge Functions"]
+            Transcribe["2. transcribe-audio<br>(In-Memory Processing)"]:::backend
+            Process["4. process-entry<br>(In-Memory Processing)"]:::backend
+        end
+        DB[("8. Supabase PostgreSQL DB<br>(Stores ONLY Ciphertext & IVs)")]:::secure
+    end
+
+    subgraph External ["External AI Boundary"]
+        Gemini["3 & 5. Gemini 2.5 Flash API<br>(Zero Data Retention)"]:::ai
+    end
+
+    %% Audio Capture & Transcription Flow
+    UI -- "Raw Audio File" --> Transcribe
+    Transcribe -- "Base64 Audio" --> Gemini
+    Gemini -- "Plaintext Transcript" --> Transcribe
+    Transcribe -- "Plaintext Transcription" --> UI
+    
+    %% AI Formatting & Enrichment Flow
+    UI -- "Plaintext Transcription" --> Process
+    Process -- "Persona & Formatting Prompt" --> Gemini
+    Gemini -- "Structured Plaintext Analysis" --> Process
+    Process -- "Return: Title, Rewritten Text, Insight" --> UI
+    
+    %% Client-Side E2EE Execution
+    UI -- "Plaintext fields for Encryption" --> Crypto
+    Context -- "AES-GCM 256-bit Master Key" --> Crypto
+    Crypto -- "Output JSON: { iv: '...', ciphertext: '...' }" --> UI
+    
+    %% Storage Flow
+    UI -- "1. Write Ciphertext to DB<br>2. Write Unencrypted Metadata<br>(mood_score, mood_emoji, tags)" --> DB
+
+    %% Apply Styles
+    class UI,Crypto,Context client;
+    class Transcribe,Process backend;
+    class Gemini ai;
+    class DB secure;
 ```
-                  ┌─────────────────────────────────────┐
-                  │          USER'S BROWSER             │
-                  │                                     │
-                  │  Plaintext Entry -> client-side     │
-                  │  AES-GCM encryption using           │
-                  │  PIN-derived Master Key             │
-                  └──────────────────┬──────────────────┘
-                                     │
-                             Secure HTTPS Upload
-                                     │
-                                     ▼
-                  ┌─────────────────────────────────────┐
-                  │          SUPABASE DATABASE          │
-                  │                                     │
-                  │  Stores ONLY ciphertext & IVs       │
-                  │  {"iv": "...", "ciphertext": "..."} │
-                  └─────────────────────────────────────┘
-```
+
+### Encryption Milestones in the Flow:
+1. **Audio Transcription & AI Enrichment (Plaintext, Client & Edge memory only)**: Plaintext contents are generated dynamically via Edge Functions using Gemini. Plaintext exists only in-memory during execution; it is never written to disk or logs.
+2. **Client Encryption (The E2EE Lock)**: Once the AI output returns, the React client intercepts the payload. It encrypts the `title`, `raw_content`, `rewritten_content`, and `auri_insight` fields client-side via the Web Crypto API using the PIN-derived Master Key.
+3. **Database Insertion (The Safe Storage)**: Only ciphertext arrays and their corresponding individual IVs (`title_encrypted`, `raw_content_encrypted`, etc.) are pushed to the Supabase database. Plaintext columns contain the dummy placeholder string `[encrypted]`. Non-identifiable metadata (e.g. `mood_score`, `tags`) is stored in plaintext to support dashboard filtering.
+4. **Client Decryption (The E2EE Unlock)**: When loading the journal, ciphertext blobs are fetched from Supabase. Decryption is performed entirely client-side. If the user session is locked, only `[Vault locked]` is rendered in the UI.
+
+---
 
 ### Key Parameters:
 1. **Master Key**: Generated client-side (AES-GCM 256-bit) during onboarding.
