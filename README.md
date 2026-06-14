@@ -1,6 +1,8 @@
-# Aurea — End-to-End Encrypted AI Voice Journal
+<p align="center">
+  <img src="banner.png" alt="Aurea Banner" width="100%">
+</p>
 
-![Aurea Banner](./banner.png)
+# Aurea — End-to-End Encrypted AI Voice Journal
 
 Aurea is a secure, emotionally intelligent voice journal that translates raw, unfiltered thoughts into clarity, structure, and a lasting personal legacy. It combines high-end client-side cryptography, real-time voice capturing, and state-of-the-art generative AI to construct an "Operating System for the Soul."
 
